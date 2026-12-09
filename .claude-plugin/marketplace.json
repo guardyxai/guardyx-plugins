@@ -1,0 +1,11 @@
+{
+  "name": "guardyx-plugins",
+  "owner": { "name": "Guardyx" },
+  "plugins": [
+    {
+      "name": "guardyx-verdicts",
+      "source": "./plugins/guardyx-verdicts",
+      "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line"
+    }
+  ]
+}

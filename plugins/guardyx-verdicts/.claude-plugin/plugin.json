@@ -1,0 +1,1 @@
+{ "name": "guardyx-verdicts", "version": "0.1.0", "license": "MIT", "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line" }

@@ -1,4 +1,7 @@
+import { atom, update } from 'claude-code'
 import type { Register } from 'claude-code'
+
+import type { PendingTokens } from '../types'
 
 export type Verdict = 'allowed' | 'pending' | 'denied'
 
@@ -40,22 +43,30 @@ export function summarize(calls: readonly Call[]): { text: string; verdict: Verd
   return { text: 'guardyx: ' + present.map(v => `${counts.get(v)} ${v}`).join(' · '), verdict: top }
 }
 
-export const register: Register = on => {
-  // shortcut: lost on reload and never polls Guardyx; a pending entry clears only when Claude retries with its token.
-  const pending = new Set<string>()
+// Retry tokens (approval ids) of pending calls; $.state keeps them across reloads for the session.
+// shortcut: never polls Guardyx; an entry clears only when Claude retries with its token (guardyx#139).
+export const pending = atom({ plugin: 'guardyx-verdicts', key: 'pending' } as const, [] as PendingTokens, { shape: 'pending-1' })
 
+// The approval page for a retry token (which is the approval id); undefined without an https dashboard URL.
+export function reviewUrl(dashboard: unknown, output: unknown): string | undefined {
+  const token = TOKEN.exec(asText(output))?.[1]
+  if (!token || typeof dashboard !== 'string' || !dashboard.startsWith('https://')) return undefined
+  return `${dashboard.replace(/\/+$/, '')}/approvals/${encodeURIComponent(token)}`
+}
+
+export const register: Register = (on, options) => {
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
     if (!isGuardyx(e.tool) || ran.deny !== undefined) return ran
 
     const text = ran.text ?? asText(ran.result)
     const retried = TOKEN.exec(JSON.stringify(e))?.[1]
-    if (retried) pending.delete(retried)
-    if (classify(text, ran.isError === true) === 'pending') {
-      const token = TOKEN.exec(text)?.[1]
-      if (token) pending.add(token)
-    }
-    $.ui.status(pending.size > 0 ? `guardyx · ${pending.size} pending` : undefined)
+    const token = classify(text, ran.isError === true) === 'pending' ? TOKEN.exec(text)?.[1] : undefined
+    const list = await update($, pending, old => {
+      const kept = old.filter(t => t !== retried)
+      return token && !kept.includes(token) ? [...kept, token] : kept
+    })
+    $.ui.status(list.length > 0 ? `guardyx · ${list.length} pending` : undefined)
 
     return ran
   }).catch(($, e, next) => next(e)) // a bookkeeping failure must never block the call
@@ -67,12 +78,17 @@ export const register: Register = on => {
     const verdict = classify(e.props.output, e.props.isErrored)
     if (!verdict) return row
 
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Text, Link } = $.ui.resolve(e)
+    const href = verdict === 'pending' ? reviewUrl(options.dashboardUrl, e.props.output) : undefined
 
     return (
       <Box flexDirection="column">
         {row}
-        <Text color={COLOR[verdict]}>  guardyx: {verdict}</Text>
+        <Box>
+          <Text color={COLOR[verdict]}>  guardyx: {verdict}</Text>
+          {href && <Text color={COLOR[verdict]}> · </Text>}
+          {href && <Link href={href} label="review" />}
+        </Box>
       </Box>
     )
   })

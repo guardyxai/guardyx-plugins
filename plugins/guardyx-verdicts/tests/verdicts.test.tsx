@@ -1,7 +1,7 @@
 import type { ToolCallResult } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { classify, isGuardyx, summarize } from '../hooks/register'
+import { classify, isGuardyx, reviewUrl, summarize } from '../hooks/register'
 
 const EXEC = 'mcp__guardyx__guardyx_execute_tool' as const
 const PENDING_TEXT =
@@ -92,4 +92,50 @@ test('a collapsed group gains the summary; an expanded one does not', async ($, 
       await ui.unmount()
     }
   }
+})
+
+test('a review link points at the approval, only for an https dashboard', async () => {
+  expect(reviewUrl('https://app.guardyx.ai/', PENDING_TEXT)).toBe('https://app.guardyx.ai/approvals/apr_1')
+  expect(reviewUrl('http://evil.example', PENDING_TEXT)).toBe(undefined)
+  expect(reviewUrl('https://app.guardyx.ai', DENY_TEXT)).toBe(undefined)
+})
+
+const pendingRow = (surface: 'terminal' | 'desktop') =>
+  ({
+    plugin: 'guardyx-verdicts',
+    surface,
+    component: 'ToolUse',
+    requestId: 't2',
+    props: { tool_use_id: 't2', tool: EXEC, input: {}, isRunning: false, isErrored: true, isInterrupted: false, output: PENDING_TEXT },
+  }) as never
+
+test('a pending row links to its approval on the configured dashboard', { options: { dashboardUrl: 'https://dev.guardyx.ai' } }, async ($, on) => {
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>row</Text>
+  })
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount(pendingRow(surface))
+    expect((await ui.find({ type: 'Link' }))?.props?.href).toBe('https://dev.guardyx.ai/approvals/apr_1')
+    await ui.unmount()
+  }
+})
+
+test('the pending count survives a reload', async ($, on) => {
+  const status: unknown[] = []
+  on('ui.status', (_, e) => {
+    status.push(e)
+    return { value: undefined }
+  })
+  // Stands for the host's $.state, which already holds what the plugin saved before a reload.
+  let saved = { value: { shape: 'pending-1', value: ['apr_old'] } as unknown, version: 1 }
+  on('state.get', () => ({ value: saved }))
+  on('state.set', (_, e) => {
+    saved = { value: e.value, version: saved.version + 1 }
+    return { value: { isSet: true, version: saved.version } }
+  })
+  on('tool.call', () => ({ result: PENDING_TEXT, isError: true, text: PENDING_TEXT }))
+  const call = $.tool.call as unknown as (input: object) => Promise<unknown>
+  await call({ tool: EXEC, tool_name: 'GMAIL_SEND_EMAIL', arguments: {} })
+  expect(JSON.stringify(status.at(-1))).toContain('2 pending')
 })

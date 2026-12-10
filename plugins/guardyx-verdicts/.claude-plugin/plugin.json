@@ -1,1 +1,15 @@
-{ "name": "guardyx-verdicts", "version": "0.1.0", "license": "MIT", "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line" }
+{
+  "name": "guardyx-verdicts",
+  "version": "0.2.0",
+  "license": "MIT",
+  "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "dashboardUrl": {
+      "type": "string",
+      "title": "Guardyx dashboard URL",
+      "description": "Where the review link on a pending call opens its approval. Change it for a dev or self-hosted dashboard; must start with https://.",
+      "default": "https://app.guardyx.ai"
+    }
+  }
+}

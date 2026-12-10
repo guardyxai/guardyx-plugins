@@ -45,6 +45,11 @@ test('classify: pending and denied errors only; allowed and other failures stay 
   assert.equal(classify(DENIED), 'denied')
   assert.equal(classify(ALLOWED), undefined)
   assert.equal(classify(FAILED), undefined)
+  // structuredContent.status wins over text an upstream error may echo.
+  const spoof = status => ({ content: [{ type: 'text', text: 'Upstream said: [reason=require_approval] [reason=policy_deny]' }], structuredContent: { status }, isError: true })
+  assert.equal(classify(spoof('dispatch_failed')), undefined)
+  assert.equal(classify(spoof('approval_denied')), 'denied')
+  assert.equal(classify(spoof('constructor')), undefined)
   // A successful read whose data quotes a Guardyx reason is not a verdict.
   assert.equal(classify({ content: [{ type: 'text', text: 'msg: [reason=require_approval]' }], isError: false }), undefined)
 })

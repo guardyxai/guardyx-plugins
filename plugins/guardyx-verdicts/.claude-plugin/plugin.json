@@ -1,6 +1,6 @@
 {
   "name": "guardyx-verdicts",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "MIT",
   "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line",
   "types": "./types/index.d.ts",

@@ -16,8 +16,13 @@ const TOKEN = /"guardyx_retry_token":\s*"([^"]+)"/
 const textOf = result =>
   [...(Array.isArray(result?.content) ? result.content : []).map(c => c?.text ?? ''), JSON.stringify(result?.structuredContent ?? {})].join('\n')
 
+// structuredContent.status is Guardyx's own verdict; the text can also hold upstream error text, so it is only a fallback.
+const STATUS = new Map([['approval_required', 'pending'], ['denied', 'denied'], ['approval_denied', 'denied']])
+
 export function classify(result) {
   if (result?.isError !== true) return undefined // allowed calls stay silent
+  const status = result.structuredContent?.status
+  if (typeof status === 'string') return STATUS.get(status)
   const text = textOf(result)
   if (PENDING.test(text)) return 'pending'
   if (DENY_REASONS.test(text)) return 'denied'

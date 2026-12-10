@@ -15,9 +15,23 @@ export const isGuardyx = (tool: string) => GUARDYX_EXEC.test(tool)
 
 const asText = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v ?? ''))
 
-// Reads the verdict from the Guardyx MCP result (its status and reason= tail); undefined for failures that are not a policy decision.
+// structuredContent.status is Guardyx's own verdict; the text can also hold upstream error text, so it is only a fallback.
+const STATUS = new Map<string, Verdict>([['approval_required', 'pending'], ['denied', 'denied'], ['approval_denied', 'denied']])
+
+function statusOf(output: unknown): string | undefined {
+  let value = output
+  if (typeof output === 'string' && output.startsWith('{')) {
+    try { value = JSON.parse(output) } catch { return undefined }
+  }
+  const status = (value as { structuredContent?: { status?: unknown } } | null)?.structuredContent?.status
+  return typeof status === 'string' ? status : undefined
+}
+
+// Reads the verdict from the Guardyx MCP result (its status, else its reason= tail); undefined for failures that are not a policy decision.
 export function classify(output: unknown, isError: boolean): Verdict | undefined {
   if (!isError) return 'allowed'
+  const status = statusOf(output)
+  if (status !== undefined) return STATUS.get(status)
   const text = asText(output)
   if (PENDING.test(text)) return 'pending'
   if (DENY_REASONS.test(text)) return 'denied'

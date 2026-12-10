@@ -28,3 +28,5 @@ jobs:
             claude plugin test "$p"
             echo "::endgroup::"
           done
+      - name: Test the Codex plugins
+        run: node --test 'codex-plugins/*/tests/*.test.mjs'

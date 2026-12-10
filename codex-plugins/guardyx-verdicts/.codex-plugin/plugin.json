@@ -1,0 +1,16 @@
+{
+  "name": "guardyx-verdicts",
+  "version": "0.1.0",
+  "description": "After each turn, lists Guardyx tool calls that are waiting for approval or were denied, with a link to review each pending one",
+  "license": "MIT",
+  "author": { "name": "Guardyx" },
+  "homepage": "https://github.com/guardyxai/guardyx-plugins",
+  "repository": "https://github.com/guardyxai/guardyx-plugins",
+  "keywords": ["guardyx", "mcp", "approvals"],
+  "interface": {
+    "displayName": "Guardyx verdicts",
+    "shortDescription": "Flags pending and denied Guardyx calls",
+    "developerName": "Guardyx",
+    "category": "Developer Tools"
+  }
+}

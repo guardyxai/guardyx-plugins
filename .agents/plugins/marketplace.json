@@ -1,0 +1,12 @@
+{
+  "name": "guardyx-plugins",
+  "interface": { "displayName": "Guardyx" },
+  "plugins": [
+    {
+      "name": "guardyx-verdicts",
+      "source": { "source": "local", "path": "./codex-plugins/guardyx-verdicts" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

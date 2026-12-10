@@ -1,8 +1,8 @@
-# Guardyx plugins for Claude Code
+# Guardyx plugins for Claude Code and Codex
 
-Plugins that show what [Guardyx](https://guardyx.ai) decided about your agent's tool calls, right in Claude Code.
+Plugins that show what [Guardyx](https://guardyx.ai) decided about your agent's tool calls, right in Claude Code or the Codex CLI.
 
-## guardyx-verdicts
+## guardyx-verdicts (Claude Code)
 
 When Claude calls a tool through the Guardyx MCP server, this plugin shows the policy verdict:
 
@@ -31,3 +31,24 @@ claude plugin install guardyx-verdicts --marketplace guardyxai/guardyx-plugins
 ```
 
 In the Claude desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `guardyxai/guardyx-plugins`, then Add plugin.
+
+## guardyx-verdicts (Codex CLI)
+
+The Codex version lives in [`codex-plugins/guardyx-verdicts`](codex-plugins/guardyx-verdicts). Codex has no status line or row tags, so at the end of each turn it prints one warning when Guardyx calls in that turn were held or blocked:
+
+```
+guardyx: 1 denied · 1 pending approval
+  review: https://app.guardyx.ai/approvals/apr_123
+```
+
+Turns where every Guardyx call was allowed print nothing. Install:
+
+```bash
+codex plugin marketplace add guardyxai/guardyx-plugins
+```
+
+```bash
+codex plugin add guardyx-verdicts@guardyx-plugins
+```
+
+Codex does not run a plugin's hooks until you trust them: run `/hooks` in a Codex session and trust the guardyx-verdicts hook. It needs `node` on your `PATH`. See its [README](codex-plugins/guardyx-verdicts/README.md) for settings and limits.

@@ -180,7 +180,7 @@ test('one poll returns only decided approvals and survives failures', async () =
 
   // A redirect or an HTML page (say the marketing site's 404) means the URL is not Guardyx's API.
   const page = (status: number, text: string) => async () => ({ status, ok: status < 300, text })
-  for (const answer of [page(302, ''), page(404, '<!doctype html>'), page(200, '<html>')]) {
+  for (const answer of [page(302, '{"status":"approved"}'), page(404, '<!doctype html>'), page(200, '<html>')]) {
     expect(await poll(answer, 'https://guardyx.ai', 'gxu_k', ['apr_a'])).toEqual({ found: {}, stop: 'notGuardyx' })
   }
 })

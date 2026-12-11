@@ -1,6 +1,6 @@
 {
   "name": "guardyx-verdicts",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "license": "MIT",
   "description": "Tags each Guardyx tool call allowed, pending or denied, and shows pending approvals in the status line",
   "types": "./types/index.d.ts",
@@ -10,6 +10,13 @@
       "title": "Guardyx dashboard URL",
       "description": "Where the review link on a pending call opens its approval. Change it for a dev or self-hosted dashboard; must start with https://.",
       "default": "https://app.guardyx.ai"
+    },
+    "apiKey": {
+      "type": "string",
+      "title": "Guardyx API key (optional)",
+      "description": "Lets the plugin poll Guardyx every 30 s so a pending tag flips to approved, denied or expired by itself. Use a personal API key (gxu_\u2026) from your Guardyx account settings; an agent's MCP key is refused. Sent only to the dashboard URL above. Leave empty to turn polling off.",
+      "sensitive": true,
+      "required": false
     }
   }
 }

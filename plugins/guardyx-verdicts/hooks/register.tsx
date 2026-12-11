@@ -1,7 +1,7 @@
-import { atom, update } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { PendingTokens } from '../types'
+import type { Decisions, PendingTokens } from '../types'
 
 export type Verdict = 'allowed' | 'pending' | 'denied'
 
@@ -58,8 +58,37 @@ export function summarize(calls: readonly Call[]): { text: string; verdict: Verd
 }
 
 // Retry tokens (approval ids) of pending calls; $.state keeps them across reloads for the session.
-// shortcut: never polls Guardyx; an entry clears only when Claude retries with its token (guardyx#139).
+// An entry clears when Claude retries with its token, or when polling sees the approval decided.
 export const pending = atom({ plugin: 'guardyx-verdicts', key: 'pending' } as const, [] as PendingTokens, { shape: 'pending-1' })
+// Decisions polling saw, by approval id; a pending row reads them to show the outcome.
+export const decided = atom({ plugin: 'guardyx-verdicts', key: 'decided' } as const, {} as Decisions, { shape: 'decided-1' })
+
+export type Decision = Decisions[string]
+const DECISIONS = new Set<string>(['approved', 'denied', 'expired'])
+const DECISION_COLOR = { approved: 'success', denied: 'error', expired: 'warning' } as const
+const DECISION_TEXT = { approved: 'approved', denied: 'denied by reviewer', expired: 'expired' } as const
+export const POLL_MS = 30_000
+
+type Fetch = (url: string, init: { headers: Record<string, string>; timeoutMs: number; redirect: 'manual' }) => Promise<{ status: number; ok: boolean; text: string }>
+export type PollResult = { found: Record<string, Decision>; isRejected: boolean }
+
+// One poll: asks Guardyx for each pending approval and returns the ones now decided; isRejected when Guardyx refused the key.
+export async function poll(fetch: Fetch, dashboard: string, apiKey: string, tokens: readonly string[]): Promise<PollResult> {
+  const base = dashboard.replace(/\/+$/, '')
+  const found: Record<string, Decision> = {}
+  for (const token of tokens) {
+    try {
+      // manual: a redirect must not carry the key to another host
+      const res = await fetch(`${base}/v1/approvals/${encodeURIComponent(token)}`, { headers: { 'X-API-Key': apiKey }, timeoutMs: 10_000, redirect: 'manual' })
+      if (res.status === 401 || res.status === 403) return { found, isRejected: true }
+      const status = res.ok ? (JSON.parse(res.text) as { status?: unknown }).status : undefined
+      if (typeof status === 'string' && DECISIONS.has(status)) found[token] = status as Decision
+    } catch {
+      // a network or parse failure leaves the approval pending; the next poll asks again
+    }
+  }
+  return { found, isRejected: false }
+}
 
 // The approval page for a retry token (which is the approval id); undefined without an https dashboard URL.
 export function reviewUrl(dashboard: unknown, output: unknown): string | undefined {
@@ -68,7 +97,38 @@ export function reviewUrl(dashboard: unknown, output: unknown): string | undefin
   return `${dashboard.replace(/\/+$/, '')}/approvals/${encodeURIComponent(token)}`
 }
 
+const statusText = (n: number) => (n > 0 ? `guardyx · ${n} pending` : undefined)
+
 export const register: Register = (on, options) => {
+  const { dashboardUrl, apiKey } = options as { dashboardUrl?: unknown; apiKey?: unknown }
+  // The key goes only to an https dashboard, and only when the user set one.
+  if (typeof apiKey === 'string' && apiKey !== '' && typeof dashboardUrl === 'string' && dashboardUrl.startsWith('https://')) {
+    on('session.start', async ($, e, next) => {
+      let busy = false
+      const timer = $.clock.every(POLL_MS, async () => {
+        if (busy) return
+        busy = true
+        try {
+          const tokens = await read($, pending)
+          if (tokens.length === 0) return
+          const { found, isRejected } = await poll((url, init) => $.http.fetch(url, init), dashboardUrl, apiKey, tokens)
+          if (isRejected) {
+            timer.cancel()
+            $.ui.toast('guardyx: the API key was refused, so pending tags will not update. Use a personal gxu_ key.')
+            return
+          }
+          if (Object.keys(found).length === 0) return
+          await update($, decided, old => ({ ...old, ...found }))
+          const list = await update($, pending, old => old.filter(t => !(t in found)))
+          $.ui.status(statusText(list.length))
+        } finally {
+          busy = false
+        }
+      })
+      return next(e)
+    })
+  }
+
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
     if (!isGuardyx(e.tool) || ran.deny !== undefined) return ran
@@ -80,7 +140,7 @@ export const register: Register = (on, options) => {
       const kept = old.filter(t => t !== retried)
       return token && !kept.includes(token) ? [...kept, token] : kept
     })
-    $.ui.status(list.length > 0 ? `guardyx · ${list.length} pending` : undefined)
+    $.ui.status(statusText(list.length))
 
     return ran
   }).catch(($, e, next) => next(e)) // a bookkeeping failure must never block the call
@@ -93,6 +153,16 @@ export const register: Register = (on, options) => {
     if (!verdict) return row
 
     const { Box, Text, Link } = $.ui.resolve(e)
+    const token = verdict === 'pending' ? TOKEN.exec(asText(e.props.output))?.[1] : undefined
+    const decision = token ? (await read($, decided))[token] : undefined
+    if (decision) {
+      return (
+        <Box flexDirection="column">
+          {row}
+          <Text color={DECISION_COLOR[decision]}>  guardyx: {DECISION_TEXT[decision]}</Text>
+        </Box>
+      )
+    }
     const href = verdict === 'pending' ? reviewUrl(options.dashboardUrl, e.props.output) : undefined
 
     return (

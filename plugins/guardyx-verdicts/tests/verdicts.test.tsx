@@ -1,7 +1,8 @@
 import type { ToolCallResult } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
+import type { TestBody } from 'claude-code/testing'
 
-import { classify, isGuardyx, reviewUrl, summarize } from '../hooks/register'
+import { classify, isGuardyx, poll, POLL_MS, reviewUrl, summarize } from '../hooks/register'
 
 const EXEC = 'mcp__guardyx__guardyx_execute_tool' as const
 const PENDING_TEXT =
@@ -145,4 +146,126 @@ test('the pending count survives a reload', async ($, on) => {
   const call = $.tool.call as unknown as (input: object) => Promise<unknown>
   await call({ tool: EXEC, tool_name: 'GMAIL_SEND_EMAIL', arguments: {} })
   expect(JSON.stringify(status.at(-1))).toContain('2 pending')
+})
+
+test('one poll returns only decided approvals and survives failures', async () => {
+  const asked: string[] = []
+  const ok = (text: string) => ({ status: 200, ok: true, text })
+  const answers: Record<string, { status: number; ok: boolean; text: string } | Error> = {
+    apr_a: ok('{"status":"approved"}'),
+    apr_p: ok('{"status":"pending"}'),
+    apr_x: ok('{"status":"constructor"}'),
+    apr_404: { status: 404, ok: false, text: '{"detail":"Approval not found"}' },
+    apr_302: { status: 302, ok: false, text: '' },
+    apr_bad: ok('<html>'),
+    apr_net: new Error('offline'),
+    'apr/../d': ok('{"status":"denied"}'),
+  }
+  const fetch = async (url: string, init: { headers: Record<string, string>; redirect: string }) => {
+    asked.push(url)
+    expect(init.headers['X-API-Key']).toBe('gxu_k')
+    expect(init.redirect).toBe('manual')
+    const id = decodeURIComponent(url.split('/v1/approvals/')[1] ?? '')
+    const a = answers[id]
+    if (!a || a instanceof Error) throw a ?? new Error('unknown')
+    return a
+  }
+  expect(await poll(fetch, 'https://dev.guardyx.ai/', 'gxu_k', Object.keys(answers))).toEqual({ found: { apr_a: 'approved', 'apr/../d': 'denied' }, isRejected: false })
+  expect(asked[0]).toBe('https://dev.guardyx.ai/v1/approvals/apr_a')
+  expect(asked.at(-1)).toBe('https://dev.guardyx.ai/v1/approvals/apr%2F..%2Fd')
+
+  // A refused key stops the poll at once.
+  asked.length = 0
+  const refused = async (url: string) => (asked.push(url), { status: 401, ok: false, text: '' })
+  expect(await poll(refused, 'https://dev.guardyx.ai', 'gx_live_mcp', ['apr_a', 'apr_b'])).toEqual({ found: {}, isRejected: true })
+  expect(asked.length).toBe(1)
+})
+
+const POLL_OPTS = { options: { dashboardUrl: 'https://dev.guardyx.ai', apiKey: 'gxu_k' } }
+
+test('polling flips a pending row to its decision and clears the count', POLL_OPTS, async ($, on) => {
+  const clock = mock.clock(on)
+  const status: unknown[] = []
+  const urls: string[] = []
+  let approval = 'pending'
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.status', (_, e) => {
+    status.push(e)
+    return { value: undefined }
+  })
+  on('http.fetch', (_, e) => {
+    urls.push(e.url)
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ status: approval }) } }
+  })
+  on('tool.call', () => ({ result: PENDING_TEXT, isError: true, text: PENDING_TEXT }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>row</Text>
+  })
+
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = $.tool.call as unknown as (input: object) => Promise<unknown>
+  await call({ tool: EXEC, tool_name: 'GMAIL_SEND_EMAIL', arguments: {} })
+  expect(JSON.stringify(status.at(-1))).toContain('1 pending')
+
+  await clock.advance(POLL_MS)
+  expect(urls).toEqual(['https://dev.guardyx.ai/v1/approvals/apr_1'])
+  expect(JSON.stringify(status.at(-1))).toContain('1 pending')
+
+  approval = 'approved'
+  await clock.advance(POLL_MS)
+  expect(JSON.stringify(status.at(-1) ?? {})).not.toContain('pending')
+
+  const ui = await $.ui.mount(pendingRow('terminal'))
+  expect((await ui.find({ type: 'Text', text: /guardyx/ }))?.text).toBe('  guardyx: approved')
+  expect(await ui.find({ type: 'Link' })).toBe(undefined)
+  await ui.unmount()
+
+  // Nothing left pending, so the next tick asks nothing.
+  await clock.advance(POLL_MS)
+  expect(urls.length).toBe(2)
+})
+
+const noPolling: TestBody = async ($, on) => {
+  const clock = mock.clock(on)
+  let fetched = 0
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.status', () => ({ value: undefined }))
+  on('http.fetch', () => {
+    fetched++
+    return { value: { status: 200, ok: true, headers: {}, text: '{"status":"approved"}' } }
+  })
+  on('tool.call', () => ({ result: PENDING_TEXT, isError: true, text: PENDING_TEXT }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = $.tool.call as unknown as (input: object) => Promise<unknown>
+  await call({ tool: EXEC, tool_name: 'GMAIL_SEND_EMAIL', arguments: {} })
+  await clock.advance(POLL_MS * 2)
+  expect(fetched).toBe(0)
+}
+
+test('a non-https dashboard means no polling', { options: { dashboardUrl: 'http://dev.guardyx.ai', apiKey: 'gxu_k' } }, noPolling)
+test('an empty key means no polling', { options: { dashboardUrl: 'https://dev.guardyx.ai', apiKey: '' } }, noPolling)
+
+test('a refused key is reported once and polling stops', POLL_OPTS, async ($, on) => {
+  const clock = mock.clock(on)
+  const toasts: unknown[] = []
+  let fetched = 0
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.status', () => ({ value: undefined }))
+  on('ui.toast', (_, e) => {
+    toasts.push(e)
+    return { value: undefined }
+  })
+  on('http.fetch', () => {
+    fetched++
+    return { value: { status: 401, ok: false, headers: {}, text: '{"detail":"Invalid API key"}' } }
+  })
+  on('tool.call', () => ({ result: PENDING_TEXT, isError: true, text: PENDING_TEXT }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const call = $.tool.call as unknown as (input: object) => Promise<unknown>
+  await call({ tool: EXEC, tool_name: 'GMAIL_SEND_EMAIL', arguments: {} })
+  await clock.advance(POLL_MS * 3)
+  expect(fetched).toBe(1)
+  expect(toasts.length).toBe(1)
+  expect(JSON.stringify(toasts[0])).toContain('gxu_')
 })

@@ -156,8 +156,6 @@ test('one poll returns only decided approvals and survives failures', async () =
     apr_p: ok('{"status":"pending"}'),
     apr_x: ok('{"status":"constructor"}'),
     apr_404: { status: 404, ok: false, text: '{"detail":"Approval not found"}' },
-    apr_302: { status: 302, ok: false, text: '' },
-    apr_bad: ok('<html>'),
     apr_net: new Error('offline'),
     'apr/../d': ok('{"status":"denied"}'),
   }
@@ -170,15 +168,21 @@ test('one poll returns only decided approvals and survives failures', async () =
     if (!a || a instanceof Error) throw a ?? new Error('unknown')
     return a
   }
-  expect(await poll(fetch, 'https://dev.guardyx.ai/', 'gxu_k', Object.keys(answers))).toEqual({ found: { apr_a: 'approved', 'apr/../d': 'denied' }, isRejected: false })
+  expect(await poll(fetch, 'https://dev.guardyx.ai/', 'gxu_k', Object.keys(answers))).toEqual({ found: { apr_a: 'approved', 'apr/../d': 'denied' } })
   expect(asked[0]).toBe('https://dev.guardyx.ai/v1/approvals/apr_a')
   expect(asked.at(-1)).toBe('https://dev.guardyx.ai/v1/approvals/apr%2F..%2Fd')
 
   // A refused key stops the poll at once.
   asked.length = 0
   const refused = async (url: string) => (asked.push(url), { status: 401, ok: false, text: '' })
-  expect(await poll(refused, 'https://dev.guardyx.ai', 'gx_live_mcp', ['apr_a', 'apr_b'])).toEqual({ found: {}, isRejected: true })
+  expect(await poll(refused, 'https://dev.guardyx.ai', 'gx_live_mcp', ['apr_a', 'apr_b'])).toEqual({ found: {}, stop: 'rejected' })
   expect(asked.length).toBe(1)
+
+  // A redirect or an HTML page (say the marketing site's 404) means the URL is not Guardyx's API.
+  const page = (status: number, text: string) => async () => ({ status, ok: status < 300, text })
+  for (const answer of [page(302, ''), page(404, '<!doctype html>'), page(200, '<html>')]) {
+    expect(await poll(answer, 'https://guardyx.ai', 'gxu_k', ['apr_a'])).toEqual({ found: {}, stop: 'notGuardyx' })
+  }
 })
 
 const POLL_OPTS = { options: { dashboardUrl: 'https://dev.guardyx.ai', apiKey: 'gxu_k' } }

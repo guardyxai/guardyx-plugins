@@ -20,6 +20,8 @@ It reads the verdict from the result Guardyx already returns, so it needs no API
 - Without an API key, a pending tag changes only when Claude retries the call with its retry token.
 - An approved call still has to be retried to run: the plugin shows the decision, it does not retry for you.
 - Polling runs only while Claude Code is open, and a collapsed group's summary still counts the call as pending.
+- Polling uses one dashboard per session. Approvals from another Guardyx connection (say `guardyx` while the URL points at dev) stay pending.
+- If the dashboard URL answers with a redirect or a page that is not Guardyx's API, the plugin says so once and stops polling.
 
 ## Install
 

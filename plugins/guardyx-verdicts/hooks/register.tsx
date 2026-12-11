@@ -68,11 +68,16 @@ const DECISIONS = new Set<string>(['approved', 'denied', 'expired'])
 const DECISION_COLOR = { approved: 'success', denied: 'error', expired: 'warning' } as const
 const DECISION_TEXT = { approved: 'approved', denied: 'denied by reviewer', expired: 'expired' } as const
 export const POLL_MS = 30_000
+const STOP_TEXT = {
+  rejected: 'guardyx: the API key was refused, so pending tags will not update. Use a personal gxu_ key.',
+  notGuardyx: "guardyx: the dashboard URL did not answer like Guardyx's API, so pending tags will not update. Check the URL.",
+} as const
 
 type Fetch = (url: string, init: { headers: Record<string, string>; timeoutMs: number; redirect: 'manual' }) => Promise<{ status: number; ok: boolean; text: string }>
-export type PollResult = { found: Record<string, Decision>; isRejected: boolean }
+// rejected: Guardyx refused the key; notGuardyx: the dashboard URL answered with a redirect or a page that is not JSON
+export type PollResult = { found: Record<string, Decision>; stop?: 'rejected' | 'notGuardyx' }
 
-// One poll: asks Guardyx for each pending approval and returns the ones now decided; isRejected when Guardyx refused the key.
+// One poll: asks Guardyx for each pending approval and returns the ones now decided, or why polling must stop.
 export async function poll(fetch: Fetch, dashboard: string, apiKey: string, tokens: readonly string[]): Promise<PollResult> {
   const base = dashboard.replace(/\/+$/, '')
   const found: Record<string, Decision> = {}
@@ -80,14 +85,22 @@ export async function poll(fetch: Fetch, dashboard: string, apiKey: string, toke
     try {
       // manual: a redirect must not carry the key to another host
       const res = await fetch(`${base}/v1/approvals/${encodeURIComponent(token)}`, { headers: { 'X-API-Key': apiKey }, timeoutMs: 10_000, redirect: 'manual' })
-      if (res.status === 401 || res.status === 403) return { found, isRejected: true }
-      const status = res.ok ? (JSON.parse(res.text) as { status?: unknown }).status : undefined
+      if (res.status === 401 || res.status === 403) return { found, stop: 'rejected' }
+      if (res.status >= 300 && res.status < 400) return { found, stop: 'notGuardyx' }
+      // Guardyx answers JSON even for an unknown id (404); an HTML page means the URL is not its API.
+      let body: { status?: unknown } | null
+      try {
+        body = JSON.parse(res.text) as { status?: unknown } | null
+      } catch {
+        return { found, stop: 'notGuardyx' }
+      }
+      const status = res.ok ? body?.status : undefined
       if (typeof status === 'string' && DECISIONS.has(status)) found[token] = status as Decision
     } catch {
-      // a network or parse failure leaves the approval pending; the next poll asks again
+      // a network failure leaves the approval pending; the next poll asks again
     }
   }
-  return { found, isRejected: false }
+  return { found }
 }
 
 // The approval page for a retry token (which is the approval id); undefined without an https dashboard URL.
@@ -111,10 +124,10 @@ export const register: Register = (on, options) => {
         try {
           const tokens = await read($, pending)
           if (tokens.length === 0) return
-          const { found, isRejected } = await poll((url, init) => $.http.fetch(url, init), dashboardUrl, apiKey, tokens)
-          if (isRejected) {
+          const { found, stop } = await poll((url, init) => $.http.fetch(url, init), dashboardUrl, apiKey, tokens)
+          if (stop) {
             timer.cancel()
-            $.ui.toast('guardyx: the API key was refused, so pending tags will not update. Use a personal gxu_ key.')
+            $.ui.toast(STOP_TEXT[stop])
             return
           }
           if (Object.keys(found).length === 0) return

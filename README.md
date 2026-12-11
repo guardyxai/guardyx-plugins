@@ -32,6 +32,14 @@ claude plugin install guardyx-verdicts --marketplace guardyxai/guardyx-plugins
 
 In the Claude desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `guardyxai/guardyx-plugins`, then Add plugin.
 
+Or ask Claude to do it. In a Claude Code session (terminal or the desktop app's Code tab), send:
+
+```
+Install the guardyx-verdicts plugin from the guardyxai/guardyx-plugins marketplace and set its dashboard URL to https://app.guardyx.ai
+```
+
+Claude runs the install and configure commands for you; approve them when asked. If its tags do not show up, start a new session. This does not work in a plain claude.ai chat, which has no shell.
+
 ## guardyx-verdicts (Codex CLI)
 
 The Codex version lives in [`codex-plugins/guardyx-verdicts`](codex-plugins/guardyx-verdicts). Codex has no status line or row tags, so at the end of each turn it prints one warning when Guardyx calls in that turn were held or blocked:
@@ -51,4 +59,12 @@ codex plugin marketplace add guardyxai/guardyx-plugins
 codex plugin add guardyx-verdicts@guardyx-plugins
 ```
 
-Codex does not run a plugin's hooks until you trust them: run `/hooks` in a Codex session and trust the guardyx-verdicts hook. It needs `node` on your `PATH`. See its [README](codex-plugins/guardyx-verdicts/README.md) for settings and limits.
+Or ask Codex to do it. In a Codex session, send:
+
+```
+Install the guardyx-verdicts plugin from the guardyxai/guardyx-plugins marketplace
+```
+
+Codex may ask to run the commands outside its sandbox, because they download the plugin and write to `~/.codex`. Approve them when asked.
+
+Codex does not run a plugin's hooks until you trust them: run `/hooks` in a Codex session and trust the guardyx-verdicts hook. Codex cannot do this step for you. It needs `node` on your `PATH`. See its [README](codex-plugins/guardyx-verdicts/README.md) for settings and limits.
